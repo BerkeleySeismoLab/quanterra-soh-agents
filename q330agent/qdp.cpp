@@ -64,6 +64,22 @@ double SecondsSince2000ToDays(long n2000)
     return (time(NULL) - timeSinceEpoch) / (24. * 3600.);
 }
 
+double SecondsSince1970(long n2000)
+{
+    struct tm t =
+    { 0 };
+    t.tm_year = 100;
+    t.tm_mon = 0;
+    t.tm_mday = 1;
+    t.tm_hour = 0;
+    t.tm_min = 0;
+    t.tm_sec = 0;
+    time_t timeSinceEpoch = timegm(&t) + n2000;
+
+    return timeSinceEpoch;
+}
+
+
 static std::string move_decimal_point(std::string s, int n)
 {
     if (n == 0)
@@ -312,36 +328,6 @@ static int LoadQDPStatusData(const char *server, int port, int nType,
 
 }
 
-//
-//  Status for "Gen -GPS Clock"
-//  compatibility
-//
-//
-//
-static char* get_gps_clock_status(word ps, string31 *result)
-{
-    string31 s;
-
-    switch (ps)
-    {
-    case PLS_LOCK:
-        strcpy(s, "GPS Locked");
-        break;
-    case PLS_TRACK:
-        strcpy(s, "GPS Tracking");
-        break;
-    case PLS_HOLD:
-        strcpy(s, "GPS Hold");
-        break;
-    case PLS_OFF:
-        strcpy(s, "Pll not enabled");
-        break;
-    default:
-        strcpy(s, "Unknown");
-    }
-    strcpy((char*) result, s);
-    return (char*) result;
-}
 
 void loadpinginfo_(pbyte *p, tpinglimits *pinginfo)
 {
@@ -369,63 +355,6 @@ void loadpinginfo_(pbyte *p, tpinglimits *pinginfo)
     pinginfo->sys_ver = loadword(p);
 }
 
-std::vector<SOHParameter> ProcessStatusResponseType5(
-        unsigned char (*buff)[QDP_BUFF_SIZE], int len)
-{
-    int i;
-    unsigned char tmp255[255];
-    char cParam[128];
-    string63 result64;
-    string31 result32;
-    char ctmp[64];
-
-    std::vector < SOHParameter > resMap;
-    tpinglimits pinginfo;
-    pbyte p;
-
-    p = &(*buff)[16];
-
-    loadpinginfo(&p, &pinginfo);
-
-    snprintf(ctmp, sizeof(ctmp) - 1, "%d", pinginfo.tag_id);
-    resMap.push_back(SOHParameter("KMI Property Tag", ctmp, true));
-
-    for (int i = 0; i < 4; ++i)
-    {
-        printf("\n Data Port %d Memory Size:%d", i,
-                pinginfo.packetsizes[i]);
-        sprintf(cParam, "Data Port %d Memory Size", i + 1);
-        resMap.push_back(SOHParameter(cParam, pinginfo.packetsizes[i], true));
-    }
-
-    resMap.push_back(
-            SOHParameter("Serial Interface 1 Memory Trigger Level",
-                    pinginfo.triggers[0], true));
-    resMap.push_back(
-            SOHParameter("Serial Interface 2 Memory Trigger Level",
-                    pinginfo.triggers[1], true));
-    resMap.push_back(
-            SOHParameter("Ethernet Interface Memory Trigger Level",
-                    pinginfo.triggers[3], true));
-
-    sprintf(ctmp, "%X", pinginfo.sys_ver);
-    resMap.push_back(
-            SOHParameter("System Software Version", pinginfo.sys_ver, true));
-
-
-
-    resMap.push_back(
-            SOHParameter("Serial Interface 1 Data Port Number",
-                    pinginfo.dataport[0], true));
-    resMap.push_back(
-            SOHParameter("Serial Interface 2 Data Port Number",
-                    pinginfo.dataport[1], true));
-    resMap.push_back(
-            SOHParameter("Ethernet Interface - Data Port Number",
-                    pinginfo.dataport[3], true));
-    return resMap;
-
-}
 
 std::vector<SOHParameter> ProcessStatusResponseType3(
         unsigned char (*buff)[QDP_BUFF_SIZE], int len)
@@ -462,6 +391,7 @@ std::vector<SOHParameter> ProcessStatusResponseType3(
     p = &(*buff)[16];
     loadpingstathdr(&p, &stathdr);
 
+
     p = &(*buff)[sizeof(Status_Response) + 12];
 
     loadglobalstat(&p, &global);
@@ -480,145 +410,14 @@ std::vector<SOHParameter> ProcessStatusResponseType3(
             (integer) translate_clock(&tclock_def, global.clock_qual,
                     global.clock_loss));
 
+
     resMap.push_back(
-            SOHParameter("Gen - Minutes since loss", global.clock_loss, true));
-    resMap.push_back(SOHParameter("Gen - VCO", global.cur_vco));
-    resMap.push_back(
-            SOHParameter("Gen - Overall Clock Quality",
+            SOHParameter("Clock Quality",
                     (integer) translate_clock(&tclock_def, global.clock_qual,
                             global.clock_loss)));
     resMap.push_back(
-            SOHParameter("MonSys - System Voltage", boom.supply * 0.15));
-    resMap.push_back(SOHParameter("MonSys - System Temp(C)", boom.sys_temp));
-    resMap.push_back(
-            SOHParameter("MonSys - GPS Antenna Current(ma)", boom.ant_cur));
-    resMap.push_back(SOHParameter("MonSys - Main Current (ma)", boom.main_cur));
-
-    resMap.push_back(
-            SOHParameter("MonSys - Seismometer 1 temp (C)", boom.seis1_temp));
-    resMap.push_back(
-            SOHParameter("MonSys - Seismometer 2 temp (C)", boom.seis2_temp));
-    resMap.push_back(
-            SOHParameter("MonSys - Slave Processor Timeouts",
-                    boom.cal_timeouts));
-
-    resMap.push_back(
-            SOHParameter("MonSys - Analog Negative Supply (mv)", boom.amb_neg));
-    resMap.push_back(
-            SOHParameter("MonSys - Analog Positive Supply (mv)", boom.amb_pos));
-
-    resMap.push_back(SOHParameter("Gen - Acquisition Control", global.aqctrl));
-    resMap.push_back(
-            SOHParameter("GEN - Analog Voltage Control",
-                    global.current_voltage));
-
-    resMap.push_back(SOHParameter("Gen - GPS Clock Quality", gpsstat.fix));
-    resMap.push_back(
-            SOHParameter("Gen - GPS Clock",
-                    get_gps_clock_status(global.clock_qual >> 6, &result32)));
-
-    float sinse_last_good_pps_days = (now() - gpsstat.last_good + 0.5)
-            / (24. * 3600.);
-    if (sinse_last_good_pps_days < 0.1)
-        sinse_last_good_pps_days = 0;
-    resMap.push_back(
-            SOHParameter("GPS - Time since last good 1 PPS (days)",
-                    sinse_last_good_pps_days));
-    resMap.push_back(
-            SOHParameter("GPS - Number of Satellites Used", gpsstat.sat_used));
-    resMap.push_back(
-            SOHParameter("GPS - Number of Satellites in View",
-                    gpsstat.sat_view));
-
-    resMap.push_back(SOHParameter("GPS - Height", gpsstat.height));
-    resMap.push_back(
-            SOHParameter("GPS - Latitude",
-                    move_decimal_point(gpsstat.lat, -2)));
-    resMap.push_back(
-            SOHParameter("GPS - Longitude",
-                    move_decimal_point(gpsstat.longt, -2)));
-    resMap.push_back(SOHParameter("GPS - Fix", gpsstat.fix));
-    resMap.push_back(
-            SOHParameter("GPS - Power on/off time", (integer) gpsstat.gpstime));
-    resMap.push_back(
-            SOHParameter("PLL - Current State",
-                    lib_pll_state((enum tpll_stat) (global.clock_qual >> 6),
-                            &result32)));
-
-    resMap.push_back(SOHParameter("PLL - Time Error", pllstat.time_error));
-
-    resMap.push_back(
-            SOHParameter("Drift tolerance", /*(int16 *)&*/
-                    (integer) stathdr.drift_tol));
-
-    for (int i = 0; i < 4; ++i)
-    {
-        loadlogstat(&p, &stat_log);
-        char paramName[128];
-
-//           pack_used[i] = stat_log.pack_used;
-
-        sprintf(paramName, "DataPort %d Total Data Packets Sent", i + 1);
-        resMap.push_back(SOHParameter(paramName, stat_log.sent, true));
-
-        sprintf(paramName, "DataPort %d Total Fill Packets Sent", i + 1);
-        resMap.push_back(SOHParameter(paramName, stat_log.fill, true));
-
-        sprintf(paramName, "DataPort %d Time of last Data Packet Acked", i + 1);
-        resMap.push_back(SOHParameter(paramName, stat_log.last_ack, true));
-
-        sprintf(paramName, "DataPort %d Total Packets Re-Sent", i + 1);
-        resMap.push_back(SOHParameter(paramName, stat_log.resends, true));
-
-        sprintf(paramName, "DataPort %d Retransmission Timeout (100ms)", i + 1);
-        resMap.push_back(SOHParameter(paramName, stat_log.retran, true));
-
-        sprintf(paramName, "DataPort %d Physical Interface", i + 1);
-        resMap.push_back(
-                SOHParameter(paramName, _getInterfaceName(stat_log.phy_num),
-                        true));
-
-        sprintf(paramName, "DataPort %d Bytes of Packet currently used", i + 1);
-        resMap.push_back(
-                SOHParameter(paramName, stat_log.pack_used,
-                        true));
-    }
-
-//    for(i = 0; i < 4; ++i)
-//    {
-//        loadlogstat (&p, &stat_log);
-//        printf("\n Port %d stat_log.sent:%ld", i + 1, stat_log.sent);
-
-//        sprintf(cParam, "Data Port %d Memory Size", i+1);
-//        resMap.push_back(SOHParameter(cParam, _tfixed.log_sz[i], true));
-
-//    }
-
-    printf("\nofffset: %d", (unsigned long) p - (unsigned long) buff);
-
-    for (i = 0; i < 2; ++i)
-    {
-        loadserstat(&p, &serstat);
-        printf("\n Serial Interface: %d serstat.phy_num:%ld", i + 1,
-                serstat.phy_num);
-        printf("\n Serial Interface: %d serstat.check:%ld", i + 1,
-                serstat.check);
-        snprintf(cParam, sizeof(cParam) - 1, "Serial %d - Checksum Errors",
-                i + 1);
-        resMap.push_back(SOHParameter(cParam, serstat.check, true));
-        snprintf(cParam, sizeof(cParam) - 1,
-                "Serial %d - Physical Interface Number", i + 1);
-        resMap.push_back(SOHParameter(cParam, serstat.phy_num, true));
-
-    }
-
-    loadethstat(&p, &ethstat);
-
-    resMap.push_back(
-            SOHParameter("Ethernet - CRC Errors", ethstat.crc_err, true));
-    resMap.push_back(
-            SOHParameter("Ethernet - Tramitted OK", ethstat.txok, true));
-//   resMap.push_back(SOHParameter("Ethernet Interface - Data Port Number", ethstat.phy_num, true));
+            SOHParameter("System Voltage", boom.supply * 0.15));
+    resMap.push_back(SOHParameter("System Temp(C)", boom.sys_temp));
 
     for (i = 0; i < 6; ++i)
     {
@@ -628,31 +427,12 @@ std::vector<SOHParameter> ProcessStatusResponseType3(
     }
 
     resMap.push_back(
-            SOHParameter("GEN - AC OK Input",
-                    (global.misc_inp & 1 ? "On" : "Off"), true));
-    resMap.push_back(
-            SOHParameter("GEN - Input 1", (global.misc_inp & 2 ? "On" : "Off"),
-                    true));
-    resMap.push_back(
-            SOHParameter("GEN - Input 2", (global.misc_inp & 4 ? "On" : "Off"),
-                    true));
-    resMap.push_back(
-            SOHParameter("GEN - Data Sequence Number", global.data_seq, true));
-    resMap.push_back(
-            SOHParameter("GEN - Current Data Seq Number", global.cur_sequence,
-                    true));
-
-    resMap.push_back(SOHParameter("System Temp (C)", boom.sys_temp));
-    resMap.push_back(
-            SOHParameter("Days since last reboot",
-                    SecondsSince2000ToDays(stathdr.last_reboot)));
-    long S11200 = 946684800;
-    resMap.push_back(
             SOHParameter("Time of last reboot",
-                    jul_string(stathdr.last_reboot, cTmp), true));
+                    SecondsSince1970(stathdr.last_reboot)));
 
-    resMap.push_back(
-            SOHParameter("MonSys - GPS Antenna Curent (ma)", boom.ant_cur));
+    printf("Time of last reboot: %s %lf",
+    jul_string(stathdr.last_reboot, cTmp), SecondsSince1970(stathdr.last_reboot));
+
     return resMap;
 }
 
@@ -660,15 +440,9 @@ std::vector<SOHParameter> LoadSOHData(const char *server, int port)
 {
     std::vector<SOHParameter> sohVector;
     unsigned char buff[QDP_BUFF_SIZE];
-    int nLen = LoadQDPStatusData(server, port, 4, &buff);
-
-    if(nLen<=0) return sohVector;
-    printf("\n LoadQDPStatusData Len:%d", nLen);
-    sohVector = ProcessStatusResponseType5(&buff, nLen);
-
 
     
-    nLen = LoadQDPStatusData(server, port, 2, &buff);
+    int nLen = LoadQDPStatusData(server, port, 2, &buff);
     printf("\n LoadQDPStatusData Len:%d", nLen);
     if(nLen>0)
     {

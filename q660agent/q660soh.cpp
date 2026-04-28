@@ -28,43 +28,20 @@ extern "C" {
 #include "util.h"
 
 
-
-
-
-static std::string move_decimal_point(std::string s, int n)
+double SecondsSince1970(long n2000)
 {
-    if (n==0) return s;
-    int nPos = s.find(".");
-    if ( nPos == std::string::npos) return s;
-    s.insert(nPos+n, ".");
-    if(n > 0)
-    {
-            s = s.erase(nPos,1);
-    }
-    else
-    {
-            s = s.erase(nPos+1,1);
-    }
-
-    return s;
-}
-
-
-
-double SecondsSince2000ToDays(long n2000)
-{
-    struct tm t = {0};  
-    t.tm_year = 100; 
+    struct tm t =
+    { 0 };
+    t.tm_year = 116;
     t.tm_mon = 0;
     t.tm_mday = 1;
     t.tm_hour = 0;
-    t.tm_min =  0;
-    t.tm_sec =  0;
+    t.tm_min = 0;
+    t.tm_sec = 0;
     time_t timeSinceEpoch = timegm(&t) + n2000;
-    
-    return (time(NULL)-timeSinceEpoch)/(24.*3600.);
-}
 
+    return timeSinceEpoch;
+}
 static bool _WaitForState(tlibstate state, tcontext stationContext, int nTimeOut)
 {
     int i = 0;
@@ -124,7 +101,6 @@ static bool _WaitForState(tlibstate state, tcontext stationContext, int nTimeOut
     {
         tmsg_call *msg = (tmsg_call *) p;
         string95 msgText;
-        char dataTime[32];
 
         lib_get_msg(msg->code, (pchar)&msgText);
         std::cout << "LOG {" << msg->code << "} " << msgText << " " << msg->suffix << std::endl;
@@ -136,16 +112,8 @@ static bool _WaitForState(tlibstate state, tcontext stationContext, int nTimeOut
 std::vector<SOHParameter>  PrintQ660SOH(Q660_INFO &q660_info)
 {
 
-   const tgstats GPWRS = {"Off", "Off due to PLL lock", "Off due to time limit",
-   "Off by command", "Off due to a fault", "On automatically", "On by command",
-   "Coldstart"} ;
-   const tgstats GFIXS = {"Off, unknown fix", "Off, no fix", "Off, last fix was 1D",
-   "Off, last fix was 2D", "Off, last fix was 3D", "On, no fix", "On, unknown fix",
-   "On, 1D fix", "On, 2D fix", "On, 3D fix"} ;
-   const tgstats PSTATS = {"Off", "Hold", "Tracking", "Locked"} ;
 
-   char dataTime[128];
-
+   char cTmp[128] = {0};
    std::vector<SOHParameter> resMap;
 
    tcontext      stationContext   = {0};
@@ -153,10 +121,7 @@ std::vector<SOHParameter>  PrintQ660SOH(Q660_INFO &q660_info)
    tpar_create   creationInfo     = {0};
    tfile_owner   fowner;
 
-   tpar_create tc = {0};
    char *tail;
-   string63 result64;
-   string31 result34;
 
     printf("\n%s", q660_info.m_stationID.c_str());
     printf("\n %s \n", q660_info.m_serialNumber.c_str());
@@ -267,26 +232,20 @@ std::vector<SOHParameter>  PrintQ660SOH(Q660_INFO &q660_info)
         }
 
 
-
-        resMap.push_back(SOHParameter("Current Q660 UDP Port", retopstat.current_port, true));
-
-        printf("\n seconds since received status: %d", retopstat.status_latency);
-        resMap.push_back(SOHParameter("Days since last reboot", SecondsSince2000ToDays(retopstat.station_reboot)));
-        printf("\n time of last reboot: %f", SecondsSince2000ToDays(retopstat.station_reboot));
-        printf("\n station: %s",  retopstat.station_name);
+//      System Temperature
         printf("\n sys_temp: %f", retopstat.sys_temp*0.1);
         resMap.push_back(SOHParameter("System Temp (C)", retopstat.sys_temp*0.1));
-        printf("\n pwr_volt: %f", retopstat.pwr_volt);
-        printf("\n clock_qual: %d", retopstat.clock_qual);
-        printf("\n gps_age: %d", retopstat.gps_age);
-//        printf("\n gps_stat: %s", lib_gps_state(retopstat.gps_stat, &result));
+
+
+//
+//      Mass positions
         printf("\n Mass position: ");
         for(int i = 0; i<6; ++i)
         {
             printf(" %d) %f ", i+1, retopstat.mass_pos[i]*0.001);
         }
 
-        char paramName[128], cTmp[128];
+        char paramName[128];
          
         for(int i = 0; i<6; ++i)
         {
@@ -298,94 +257,32 @@ std::vector<SOHParameter>  PrintQ660SOH(Q660_INFO &q660_info)
         lib_get_status (stationContext, ST_SM,   &stat_sm);
 
 
-        tstat_gps stat_gps;
-        lib_get_status (stationContext, ST_GPS,   &stat_gps);
-
-//        snprintf (paramName, sizeof(paramName)-1, "Number of Satellites Used: %d", (integer)stat_gps.sat_used) ;
-        resMap.push_back( SOHParameter("Number of Satellites Used", stat_gps.sat_used));
-        resMap.push_back( SOHParameter("Number of Satellites in View", stat_gps.sat_view));
-        resMap.push_back( SOHParameter("Number of Satellites", stat_gps.sat_count));
-        resMap.push_back( SOHParameter("GPS Power On/Off Time in Seconds", stat_gps.gpstime));
-
-        tstat_pll stat_pll;
-        lib_get_status (stationContext, ST_PLL,   &stat_pll);
-
-
-        tstat_logger stat_logger;
-        lib_get_status (stationContext, ST_LS,   &stat_logger);
-        resMap.push_back( SOHParameter("Minutes Since Baler was Activated", stat_logger.baler_time));
 
         tsysinfo  sinfo;
         tseed     sseed;
 
         lib_get_sysinfo (stationContext, &sinfo, &sseed);
-        resMap.push_back( SOHParameter("Configuration Name", sseed.cfgname, true));
-        resMap.push_back( SOHParameter("Station Time", jul_string(stat_sm.sec_offset, dataTime), true));
-        
-        resMap.push_back( SOHParameter("Clock Type", sinfo.clk_typ, true));
-        resMap.push_back( SOHParameter("Clock Serial Number", sinfo.clock_serial, true));
-        resMap.push_back( SOHParameter("Clock Version", sinfo.clock_ver, true));
-        resMap.push_back( SOHParameter("Front End Version", sinfo.fe_ver, true));
-        resMap.push_back( SOHParameter("Back End Version", sinfo.be_ver, true));
-        resMap.push_back( SOHParameter("System Supervisor Version", sinfo.ss_ver, true));
-        resMap.push_back( SOHParameter("PLD Versions", sinfo.pld_ver, true));
-        resMap.push_back( SOHParameter("Sensor A Type", sinfo.sa_type, true));
-        resMap.push_back( SOHParameter("Sensor B Type", sinfo.sb_type, true));
-        resMap.push_back( SOHParameter("Time of Last FE Boot", sinfo.last_rb, true));
-        resMap.push_back( SOHParameter("Total Number of FE Boots", sinfo.reboots, true));
-        char dataTime[128];
-        resMap.push_back( SOHParameter("Time of Last BE Boot", jul_string(sinfo.beboot, (char *) (&dataTime)), true));
-        resMap.push_back( SOHParameter("Time of Last SS Boot", jul_string(sinfo.ssboot, (char *) (&dataTime)), true));
-        resMap.push_back( SOHParameter("Total Hours", stat_sm.total_time/3600., true));
-        resMap.push_back( SOHParameter("Power On Hours", stat_sm.power_time/3600., true));
-        resMap.push_back( SOHParameter("Time of Last Re-Sync", jul_string(stat_sm.last_resync, (char *) (&dataTime)), true));
+
+//      Time of last reboot
+        printf("Time of last reboot: %s %lf",
+        jul_string(retopstat.station_reboot, cTmp), SecondsSince1970(retopstat.station_reboot));	
+        resMap.push_back( SOHParameter("Time of last reboot", SecondsSince1970(retopstat.station_reboot)));
+
+
+//      Clock quality
+        printf("\nClock Quality %d%%", stat_sm.clock_qual);
         resMap.push_back( SOHParameter("Clock Quality", stat_sm.clock_qual));
-        resMap.push_back( SOHParameter("Clock Phase", stat_sm.usec_offset));
+
+
+
+//      Input voltage
+        printf("\nInput Voltage: %.1f", stat_sm.input_volts * 0.002);
         resMap.push_back( SOHParameter("Input Voltage", stat_sm.input_volts * 0.002));
-        resMap.push_back( SOHParameter("System Current", stat_sm.sys_cur));
-        resMap.push_back( SOHParameter("Antenna Current", stat_sm.ant_cur));
-        resMap.push_back( SOHParameter("Antenna Voltage", stat_sm.ant_volts * 0.002));
-        resMap.push_back( SOHParameter("Sensor A Current", stat_sm.sensor_cur[0] * 0.1));
-        resMap.push_back( SOHParameter("Sensor B Current", stat_sm.sensor_cur[1] * 0.1));
-        resMap.push_back( SOHParameter("Packet Buffer Used", stat_sm.pkt_buf));
-        resMap.push_back( SOHParameter("General Purpose Input 1", stat_sm.gpio1, true));
-        resMap.push_back( SOHParameter("General Purpose Input 2", stat_sm.gpio2, true));
-
-        const char *pOn  = "On";
-        const char *pOff = "Off";
-        const char *p    = NULL;
-
-        if (stat_sm.flags && SMF_OPTO)
-        {
-            p = pOn;
-        }
-        else
-        {
-            p = pOff;
-        }
-        resMap.push_back( SOHParameter("General Purpose Output", p, true));
-        resMap.push_back( SOHParameter("GPS Power State", GPWRS[stat_sm.gps_pwr], true));
-        resMap.push_back( SOHParameter("GPS Fix Status", GFIXS[stat_sm.gps_pwr], true));
-
-        resMap.push_back( SOHParameter("GPS Latitude",  stat_sm.latitude, true));
-        resMap.push_back( SOHParameter("GPS Longitude", stat_sm.longitude, true));
-        resMap.push_back( SOHParameter("GPS Elevation",  lib_round(stat_sm.elevation), true));
 
 
-        resMap.push_back( SOHParameter("GPS Checksum Errors",  lib_round(stat_gps.check_errors), true));
-        resMap.push_back( SOHParameter("PLL State",  PSTATS[stat_sm.pll_status], true));
 
 
-        resMap.push_back( SOHParameter("Best VCO",  stat_pll.best_vco ));
-        resMap.push_back( SOHParameter("Seconds Since Track or Lock", stat_pll.ticks_track_lock / 1000.0));
-        resMap.push_back( SOHParameter("VCO Control", stat_pll.cur_vco));
-        resMap.push_back( SOHParameter("Time Error", stat_pll.time_error));
 
-        resMap.push_back( SOHParameter("Last Power On", jul_string(stat_logger.last_on, dataTime), true)); 
-
-        resMap.push_back( SOHParameter("Number of Power-ups",     stat_logger.powerups, true));
-        resMap.push_back( SOHParameter("Number of Timeouts",      stat_logger.timeouts, true));
-        resMap.push_back( SOHParameter("Minutes since Activated", stat_logger.baler_time, true));
       }
     }
     else
